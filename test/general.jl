@@ -790,6 +790,22 @@ end
         v_fft_full = variogram(Zsmall; n_bins, maxlag = 1)
         @test isapprox(v_pair_full, v_fft_full; rtol = 1e-8, nans = true)
 
+        # non-square grid
+        Zrect = randn(7, 5)
+        Drect = pairwise(Euclidean(), expandgrid(1:7, 1:5), dims = 1)
+        @test isapprox(variogram(vec(Zrect), Drect; n_bins), variogram(Zrect; n_bins); rtol = 1e-8, nans = true)
+
+        # a larger stack, which is split across the available threads
+        Zmany = randn(nx, ny, 37)
+        v_pair_many = reduce(hcat, (variogram(vec(Zmany[:, :, k]), Dsmall; n_bins) for k = 1:37))
+        @test isapprox(v_pair_many, variogram(Zmany; n_bins); rtol = 1e-8, nans = true)
+        @test size(variogram(zeros(nx, ny, 0); n_bins)) == (n_bins, 0)
+
+        # single precision
+        v_fft_stack32 = variogram(Float32.(Zstack); n_bins)
+        @test eltype(v_fft_stack32) == Float32
+        @test isapprox(v_fft_stack32, v_fft_stack; rtol = 1e-4, nans = true)
+
         @test_throws ArgumentError variogram(vec(Zsmall), Dsmall; maxlag = 0)
         @test_throws ArgumentError variogram(vec(Zsmall), Dsmall; maxlag = 1.1)
         @test_throws ArgumentError variogram(Zsmall; maxlag = 0)

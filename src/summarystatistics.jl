@@ -25,7 +25,8 @@ complete regular grid via FFT ([Marcotte, 1996](https://www.sciencedirect.com/sc
 and require FFTW.jl (`using FFTW`). Distances are in grid steps, so no coordinate or distance
 matrix is required. A matrix is one field and returns a vector. A
 3-dimensional array is a stack of fields and returns a matrix with
-`size(Z, 3)` columns.
+`size(Z, 3)` columns. The fields of a stack are processed in parallel
+on the available Julia threads (e.g., start Julia with `--threads=auto`).
 
 See the [GeoStats.jl variogram documentation](https://juliaearth.github.io/GeoStatsDocs/stable/variograms/#Variograms).
 
