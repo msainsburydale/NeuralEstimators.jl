@@ -2,6 +2,7 @@ module NeuralEstimatorsFFTWExt
 
 using NeuralEstimators
 using FFTW
+using LinearAlgebra: mul!
 import NeuralEstimators: variogram
 
 variogram(Z::AbstractMatrix; n_bins::Int = 20, maxlag = 0.5) = vec(variogram(reshape(Z, size(Z, 1), size(Z, 2), 1); n_bins, maxlag))
@@ -12,33 +13,54 @@ function variogram(Z::AbstractArray{<:Real, 3}; n_bins::Int = 20, maxlag = 0.5)
     T = float(eltype(Z))
     px = nextpow(2, 2nx - 1)
     py = nextpow(2, 2ny - 1)
-
-    P = zeros(T, px, py, K)
-    @inbounds P[1:nx, 1:ny, :] .= Z
-    P2 = P .^ 2
-
-    M = zeros(T, px, py, 1)
-    @inbounds M[1:nx, 1:ny, 1] .= one(T)
-
-    Fp = FFTW.rfft(P, 1:2)
-    F2 = FFTW.rfft(P2, 1:2)
-    FM = FFTW.rfft(M, 1:2)
-
-    C = FFTW.irfft(Fp .* conj.(Fp), px, 1:2)
-    Q1 = FFTW.irfft(F2 .* conj.(FM), px, 1:2)
-    Q2 = FFTW.irfft(FM .* conj.(F2), px, 1:2)
-    S = reshape(Q1 .+ Q2 .- 2 .* C, px * py, K)
-
     idxs, bins, counts = _variogram_lagmap(nx, ny, px, py, n_bins, maxlag)
+
+    # Transforms of a single zero-padded field, planned once and shared by all tasks: executing
+    # an FFTW plan on new arrays is thread safe. NB each plan uses one thread, since the fields
+    # themselves are processed in parallel
+    M = zeros(T, px, py)
+    @inbounds M[1:nx, 1:ny] .= one(T)
+    forward = FFTW.plan_rfft(M, 1:2; num_threads = 1)
+    FM = forward * M
+    backward = FFTW.plan_brfft(similar(FM), px, 1:2; num_threads = 1)
+
+    # The fields are split into one chunk per thread, and each task writes only its own columns
     sums = zeros(T, n_bins, K)
-    @inbounds for t in eachindex(idxs)
-        b = bins[t]
-        i = idxs[t]
-        for k = 1:K
-            sums[b, k] += S[i, k]
+    chunks = Iterators.partition(1:K, max(1, cld(K, Threads.nthreads())))
+    tasks = [Threads.@spawn _variogram_sums!(sums, Z, ks, forward, backward, FM, idxs, bins) for ks in chunks]
+    foreach(wait, tasks)
+    sums ./ (2 .* counts .* (px * py)) # NB brfft is unnormalised
+end
+
+# Accumulates, for the fields ks, the sum of squared differences at each lag into its distance bin.
+# For a zero-padded field P, its square P2 and the mask M of the grid, the sum over lag h is
+# Q1(h) + Q2(h) - 2C(h), with Q1 the cross-correlation of P2 and M, Q2(h) = Q1(-h), and C the
+# autocorrelation of P. By linearity, its transform is 2Re(F2 conj(FM)) - 2|Fp|², so one inverse
+# transform per field suffices
+function _variogram_sums!(sums, Z, ks, forward, backward, FM, idxs, bins)
+    T = eltype(sums)
+    nx, ny = size(Z, 1), size(Z, 2)
+    px, py = size(forward)
+    P = zeros(T, px, py)  # NB the padding stays zero, since only the grid is overwritten
+    P2 = zeros(T, px, py)
+    S = zeros(T, px, py)
+    Fp = similar(FM)
+    F2 = similar(FM)
+    @inbounds for k in ks
+        for j = 1:ny, i = 1:nx
+            z = T(Z[i, j, k])
+            P[i, j] = z
+            P2[i, j] = z^2
+        end
+        mul!(Fp, forward, P)
+        mul!(F2, forward, P2)
+        @. F2 = 2 * (real(F2 * conj(FM)) - abs2(Fp))
+        mul!(S, backward, F2) # NB overwrites F2
+        for t in eachindex(idxs)
+            sums[bins[t], k] += S[idxs[t]]
         end
     end
-    sums ./ (2 .* counts)
+    sums
 end
 
 # Unique unordered lags on the FFT grid, with isotropic distance bins and
