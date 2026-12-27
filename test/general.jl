@@ -3141,17 +3141,6 @@ end
 
         @test eltype(simulateschlather(L, m)) == Float32
         @test eltype(simulategaussian(L, m)) == Float32
-
-        ## Potts model
-        β = 0.7
-        complete_grid = simulatepotts(n, n, 2, 1.15)      # simulate marginally from the Ising model
-        complete_grid = simulatepotts(n, n, 2, β)         # simulate marginally from the Ising model
-        @test size(complete_grid) == (n, n)
-        @test length(unique(complete_grid)) == 2
-        incomplete_grid = removedata(complete_grid, 0.1)     # remove 10% of the pixels at random
-        imputed_grid = simulatepotts(incomplete_grid, β)  # conditionally simulate over missing pixels
-        observed_idx = findall(!ismissing, incomplete_grid)
-        @test incomplete_grid[observed_idx] == imputed_grid[observed_idx]
     end
 
     @testset "Densities" begin

@@ -120,7 +120,7 @@ export spatialgraph, GNNSummary, SpatialGraphConv, PowerDifference, Neighbourhoo
 include("Graphs.jl")
 
 # Simulators and density functions that are useful to have but not needed in generic workflows
-export simulategaussian, simulatepotts, simulateschlather
+export simulategaussian, simulateschlather
 export scaledlogistic, scaledlogit
 export gaussiandensity, schlatherbivariatedensity
 include("modelspecificfunctions.jl")
