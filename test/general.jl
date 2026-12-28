@@ -461,8 +461,8 @@ end
         # being silently misread as n locations in n dimensions
         seed!(1)
         S = rand(Float32, 20, 2)
-        @test_throws ArgumentError adjacencymatrix(pairwise(Euclidean(), S, S, dims = 1), 5)
-        @test_throws ArgumentError adjacencymatrix(pairwise(Euclidean(), S, S, dims = 1), 0.3)
+        @test_throws ArgumentError adjacencymatrix(pairwise(Euclidean(), S, dims = 1), 5)
+        @test_throws ArgumentError adjacencymatrix(pairwise(Euclidean(), S, dims = 1), 0.3)
     end
 
     @testset "spatialgraph" begin
